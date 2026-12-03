@@ -2,6 +2,10 @@
 
 All notable changes to Forum Fortress for Flarum are documented here.
 
+## 1.4.11 - 2026-12-03
+
+- Give initial administrator setup five seconds per endpoint and bound compatibility fallback within the setup budget.
+
 ## 1.4.10 - 2026-11-25
 
 - Clarify the public package description and link directly to the platform, installation guide and support pages.

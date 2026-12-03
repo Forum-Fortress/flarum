@@ -30,14 +30,16 @@ final class EndpointRequestException extends \RuntimeException
 
 final class ForumFortressClient
 {
-    public const PLUGIN_VERSION = '1.4.10';
+    public const PLUGIN_VERSION = '1.4.11';
     private const GLOBAL_BASE_URL = 'https://api.ffapi.net';
     private const CONTROL_BASE_URL = 'https://api.ffapi.net';
     public const SUPPORT_URL = 'https://forumfortress.com/#contact';
     private const CHECK_TOTAL_BUDGET_SECONDS = 5;
     private const CHECK_ENDPOINT_TIMEOUT_SECONDS = 1;
-    private const BOOTSTRAP_TOTAL_BUDGET_SECONDS = 3;
-    private const BOOTSTRAP_ENDPOINT_TIMEOUT_SECONDS = 1;
+    private const RUNTIME_BOOTSTRAP_TOTAL_SECONDS = 3;
+    private const RUNTIME_BOOTSTRAP_ENDPOINT_SECONDS = 1;
+    private const SETUP_BOOTSTRAP_TOTAL_SECONDS = 10;
+    private const SETUP_BOOTSTRAP_ENDPOINT_SECONDS = 5;
     private const BOOTSTRAP_RETRY_BACKOFF_SECONDS = 300;
     private const REPORT_TIMEOUT_SECONDS = 1;
     private const STANDARD_HEARTBEAT_INTERVAL_SECONDS = 3600;
@@ -67,7 +69,7 @@ final class ForumFortressClient
         }
 
         try {
-            $this->bootstrapIfNeeded();
+            $this->bootstrapIfNeeded(setup: false);
             if ($eventType === 'register' && empty($payload['check_request_id'])) {
                 $payload['check_request_id'] = bin2hex(random_bytes(16));
             }
@@ -112,7 +114,7 @@ final class ForumFortressClient
         }
     }
 
-    public function bootstrapIfNeeded(bool $force = false): ?array
+    public function bootstrapIfNeeded(bool $force = false, bool $setup = true): ?array
     {
         if (! $force && $this->settings->get('forumfortress.bootstrap_suppressed', '0') === '1') {
             throw new \RuntimeException(
@@ -141,18 +143,19 @@ final class ForumFortressClient
             $payload['bootstrap_recovery_token'] = $this->bootstrapRecoveryToken();
         }
         $reportedError = null;
-        $started = microtime(true);
+        $budget = $setup ? self::SETUP_BOOTSTRAP_TOTAL_SECONDS : self::RUNTIME_BOOTSTRAP_TOTAL_SECONDS;
+        $endpointTimeout = $setup ? self::SETUP_BOOTSTRAP_ENDPOINT_SECONDS : self::RUNTIME_BOOTSTRAP_ENDPOINT_SECONDS;
         $state['last_bootstrap_attempt_at'] = time();
         $this->saveEndpointState($state);
         $bases = $this->lookupCandidates();
+        $deadline = hrtime(true) / 1e9 + $budget;
         foreach ($bases as $base) {
-            $remaining = self::BOOTSTRAP_TOTAL_BUDGET_SECONDS - (microtime(true) - $started);
+            $remaining = $deadline - hrtime(true) / 1e9;
             if ($remaining <= 0) {
                 break;
             }
             try {
-                $attemptTimeout = max(1, min(self::BOOTSTRAP_ENDPOINT_TIMEOUT_SECONDS, (int) ceil($remaining)));
-                $result = $this->requestBootstrap($base, $payload, $attemptTimeout);
+                $result = $this->requestBootstrap($base, $payload, $endpointTimeout, $deadline);
                 if (trim((string) ($result['api_key'] ?? '')) === '') {
                     throw new \UnexpectedValueException(
                         'Forum Fortress recognizes this site but did not return an API key. Open its plugin re-registration window, then retry synchronization.'
@@ -446,7 +449,7 @@ final class ForumFortressClient
                 $this->recordEndpointResult($base, false, $path, $error);
 
                 if ($this->isStaleIdentityError($error)) {
-                    $this->recoverIdentityOrRestore($error);
+                    $this->recoverIdentityOrRestore($error, setup: false);
                     $payload = array_merge($payload, $this->commonPayload());
                     try {
                         $result = $this->request($method, $base.$path, $payload, self::CHECK_ENDPOINT_TIMEOUT_SECONDS);
@@ -465,9 +468,9 @@ final class ForumFortressClient
         throw $lastError ?: new \RuntimeException('No Forum Fortress check endpoint is available.');
     }
 
-    private function request(string $method, string $url, array $payload = [], ?int $timeoutOverride = null): array
+    private function request(string $method, string $url, array $payload = [], int|float|null $timeoutOverride = null): array
     {
-        $timeout = max(1, min(30, $timeoutOverride ?? $this->timeout()));
+        $timeout = max(0.001, min(30, $timeoutOverride ?? $this->timeout()));
         $requestMethod = strtoupper($method);
         $headers = ['Accept' => 'application/json', 'User-Agent' => 'ForumFortress-Flarum/'.self::PLUGIN_VERSION];
         if ($requestMethod === 'GET' && trim((string) ($payload['api_key'] ?? '')) !== '') {
@@ -510,12 +513,13 @@ final class ForumFortressClient
         return $decoded;
     }
 
-    private function requestBootstrap(string $base, array $payload, int $timeout): array
+    private function requestBootstrap(string $base, array $payload, int $timeout, float $deadline): array
     {
         try {
-            return $this->request('POST', $base.'/v1/site/flarum/bootstrap', $payload, $timeout);
+            return $this->request('POST', $base.'/v1/site/flarum/bootstrap', $payload, min($timeout, $deadline - hrtime(true) / 1e9));
         } catch (EndpointRequestException $error) {
-            if (! in_array($error->statusCode, [404, 405], true)) {
+            $remaining = $deadline - hrtime(true) / 1e9;
+            if ($remaining <= 0 || ! in_array($error->statusCode, [404, 405], true)) {
                 throw $error;
             }
 
@@ -524,7 +528,7 @@ final class ForumFortressClient
             // Flarum recovery token, but remains a safe compatibility fallback.
             $legacyPayload = $payload;
             unset($legacyPayload['bootstrap_recovery_token']);
-            return $this->request('POST', $base.'/v1/site/bootstrap', $legacyPayload, $timeout);
+            return $this->request('POST', $base.'/v1/site/bootstrap', $legacyPayload, min($timeout, $remaining));
         }
     }
 
@@ -681,7 +685,7 @@ final class ForumFortressClient
         $this->clearIdentity();
     }
 
-    private function recoverIdentityOrRestore(\Throwable $error): void
+    private function recoverIdentityOrRestore(\Throwable $error, bool $setup = true): void
     {
         $settingNames = [
             'api_key',
@@ -700,7 +704,7 @@ final class ForumFortressClient
 
         $this->prepareIdentityRecovery($error);
         try {
-            $this->bootstrapIfNeeded(true);
+            $this->bootstrapIfNeeded(true, $setup);
         } catch (\Throwable $recoveryError) {
             // A valid credential can be briefly unknown to a newly selected
             // edge. If the control plane declines cautious recovery for an

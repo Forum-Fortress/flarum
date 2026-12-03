@@ -45,7 +45,7 @@ final class BackgroundBootstrap implements MiddlewareInterface
 
         try {
             if (trim((string) $this->settings->get('forumfortress.api_key', '')) === '') {
-                $this->client->bootstrapIfNeeded();
+                $this->client->bootstrapIfNeeded(setup: false);
             } else {
                 // A process can be interrupted between the two setting writes.
                 // Site status returns the current identity and persists it.
