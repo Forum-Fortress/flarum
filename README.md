@@ -1,16 +1,22 @@
 # Forum Fortress anti-spam extension for Flarum
 
-Forum Fortress helps Flarum admins catch spam registrations, discussions and
-replies. Enable the extension to connect to the hosted Forum Fortress service.
-New forums connect automatically without a key to paste.
+Block spam sign-ups, discussions and replies on Flarum. Install and enable
+Forum Fortress and it connects automatically: no account, API key or payment
+details needed.
 
-## What it checks
+**Free to keep using.** Eligible new forums get 30 days of Pro, then move to
+Forever Free unless you choose a paid plan. Free covers one forum with up to
+2,000 checks per month and 50 automatic blocks per day.
+[Compare plans](https://forumfortress.com/pricing).
 
-- **Automatic spam protection** for registrations, discussions, replies, edits and supported profile changes.
-- **Intelligent blocking** backed by the Forum Fortress anti-spam service.
-- **Repeat offender protection** with optional automatic suspensions.
-- **Regional routing, failover and configurable controls** built in.
-- **Native Flarum moderation** tools.
+## What it catches
+
+- Spam accounts, promotional posts and replies, and links added in later edits.
+- Spam in supported profile fields.
+- Repeat offenders, with optional suspensions through Flarum's moderation tools.
+
+Checks run on the server through the hosted Forum Fortress service. The
+extension adds no CAPTCHA or tracking scripts to your public forum pages.
 
 Supports **Flarum 1.8.x and 2.x** (tested on **1.8.22** and **2.0.2**).
 

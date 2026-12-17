@@ -1,6 +1,6 @@
 {
     "name": "forumfortress/flarum",
-    "description": "Anti-spam extension for Flarum 1.8 and 2 that helps catch spam registrations, discussions and replies.",
+    "description": "Block spam sign-ups, posts and sneaky link edits on Flarum 1.8 and 2. Free plan, no account or API key needed to start.",
     "type": "flarum-extension",
     "keywords": [
         "flarum",
